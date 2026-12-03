@@ -12,6 +12,7 @@ services:
       - .env                           # bí mật đi vào container qua biến môi trường, không nằm trong image
     volumes:
       - ./data:/app/data               # chỉ mục (index.npy, ids.json), ảnh truy vấn, phản hồi
+      - ./app/build/web:/web:ro        # tuần 8: bản build Flutter web (chỉ đọc)
       - hf_cache:/app/.cache/huggingface
     security_opt:
       - no-new-privileges:true
