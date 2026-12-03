@@ -74,9 +74,13 @@ app.state.catalog = None    # dict {ma_mau: {ten, gia, kich_thuoc}}; test có th
 app.state.catalog_source = "none"
 
 
-@app.get("/")
-def root():
-    return {"name": "LookMatch API", "version": app.version}
+WEB_DIR = os.environ.get("LOOKMATCH_WEB_DIR", "")   # tuần 8: thư mục build Flutter web (cùng origin với API)
+
+
+if not WEB_DIR:
+    @app.get("/")
+    def root():
+        return {"name": "LookMatch API", "version": app.version}
 
 
 @app.get("/health")
@@ -170,3 +174,9 @@ def post_feedback(body: FeedbackIn, background: BackgroundTasks):
         sheets.log_search, LOG_WEBHOOK, LOG_KEY, {**row, "loai": "phan_hoi"},
         DATA_DIR / "log_pending.jsonl")
     return {"ok": True, "da_ghi": row}
+
+
+# Tuần 8: phục vụ bản build Flutter web để chạy thử qua 1 URL (đặt cuối để không che các route API)
+if WEB_DIR and Path(WEB_DIR).is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
