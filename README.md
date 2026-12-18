@@ -2,137 +2,97 @@
 
 **Xây dựng LookMatch: ứng dụng tìm sản phẩm chăn ga gối nệm từ ảnh khách gửi dựa trên truy hồi ảnh bằng vector đặc trưng**
 
-*Building LookMatch: A Bedding Product Finder from Customer Photos Based on Embedding-based Image Retrieval*
-
 Đồ án chuyên ngành CMP436, HK1 2026-2027, Khoa CNTT, HUTECH.
-Sinh viên: Nguyễn Quốc Duy, MSSV 2380600360, lớp 23DTHC4.
-GVHD: TS. Nguyễn Quang Trung.
+Sinh viên: Nguyễn Quốc Duy, MSSV 2380600360, lớp 23DTHC4. GVHD: TS. Nguyễn Quang Trung.
+Shop thí điểm: Quý Hòa (chủ shop: chị Tư).
 
-## Câu định vị
+> Giải quyết việc **nhân viên shop chăn ga gối nệm online mất vài phút và hay nhầm khi tìm mẫu từ ảnh khách gửi**: khách (hoặc nhân viên) gửi ảnh, hệ thống trả 5 mẫu giống nhất cùng tên, giá, tình trạng hàng.
 
-> Đồ án giải quyết **việc nhân viên shop chăn ga gối nệm online mất vài phút và hay nhầm khi tìm sản phẩm từ ảnh khách gửi** cho **nhân viên các shop chăn ga gối nệm online nhỏ**, đo bằng **Recall@5 và thời gian tìm (giây/lượt)**.
+**Phiên bản: v1.0** (tag `v1.0`).
+**Demo:** video 3-5 phút: `<dán link video>` · web chạy thử: `<dán link, đường hầm tạm đổi mỗi lần bật>`.
 
-## Câu hỏi nghiên cứu và giả thuyết
+## Có gì trong bản này
 
-- **CH1.** Mô hình biểu diễn ảnh nào (CLIP hay DINOv2, có hoặc không cắt nền) cho Recall@5 cao nhất trên ảnh khách gửi thật của shop?
-- **CH2.** Dùng LookMatch có giảm thời gian tìm đúng sản phẩm của nhân viên so với tìm thủ công không?
-- **H1.** Mô hình tốt nhất đạt Recall@5 >= 80% trên bộ >= 50 ảnh khách gửi thật đã gán nhãn.
-- **H2.** Thời gian tìm trung bình giảm từ mức đo thật ở W2 xuống <= 20 giây.
+- Tra cứu bằng ảnh: CLIP ViT-B/32 (vector 512 chiều), cosine, top-5; API FastAPI, web Flutter.
+- **Chủ shop tự sửa dữ liệu ngay trên web** (Quản lý › Sản phẩm): tên, giá, kích thước, số lượng, thêm mẫu mới kèm ảnh (tra cứu bằng ảnh được ngay), ngừng bán, xoá. Khách thấy ngay. **Mỗi thay đổi tự ghi sang Google Sheet** (tab `danh_muc`, qua Apps Script `integration/apps_script.gs`); mất mạng thì xếp hàng gửi lại đúng thứ tự. Số liệu lưu ở `data/catalog_edits.json`, ô đã sửa trên web được ưu tiên hơn Sheet.
+- Nhật ký tra cứu và phản hồi Đúng/Sai ghi vào Sheet; mỗi ca sai thành một ca đánh giá.
+- Ba vai trò (khách, nhân viên, chủ shop), giỏ hàng, đơn hàng, doanh thu (chỉ tính đơn hoàn thành).
+- **Ứng dụng Android (APK):** cùng mã Flutter, cài trực tiếp lên điện thoại. Địa chỉ máy chủ nhập ngay trong app (màn đăng nhập › Máy chủ), nên đường hầm đổi địa chỉ thì không cần build lại.
+- **Đặt hàng xong mở Zalo của chủ shop:** app sao chép sẵn nội dung đơn, khách dán vào khung chat để trao đổi giá, phí giao hàng, cách thanh toán (chưa có thanh toán trực tuyến).
+- Bảo mật đầu vào, Docker, CI (GitHub Actions), 143 test tự động.
+- **Sao lưu:** thư mục `data/` chứa dữ liệu thật của shop (sửa đổi, ảnh, chỉ mục, đơn, tài khoản); copy ra nơi khác mỗi tuần.
+
+## Cách chạy
+
+Yêu cầu: Docker Desktop. Muốn build lại web cần thêm Flutter.
+
+1. Sao chép `.env.example` thành `.env` và điền giá trị của em (không đưa `.env` lên repo). Các biến chính:
+   - `LOOKMATCH_CATALOG_CSV_URL`: đường dẫn CSV của tab `danh_muc`
+   - `LOOKMATCH_CATALOG_TTL`: số giây giữ danh mục trước khi đọc lại Sheet (nếu còn dùng Sheet, khuyến nghị 20)
+   - `LOOKMATCH_LOG_WEBHOOK`, `LOOKMATCH_LOG_KEY`: ghi nhật ký lên Sheet (tuỳ chọn)
+   - mật khẩu tài khoản chủ shop (đặt ít nhất 12 ký tự)
+2. Dựng chỉ mục từ ảnh catalog (ảnh catalog không có trên repo công khai): `python eval/build_index.py`
+3. Chạy:
+
+```powershell
+docker compose up -d
+```
+
+4. Mở http://localhost:8000/ . Kiểm tra: `docker compose ps` thấy `lm-api-1` ở trạng thái Up.
+5. (Tuỳ chọn) Cho người khác vào qua đường hầm: `cloudflared tunnel --url http://localhost:8000`. Đường dẫn mới mỗi lần chạy.
+
+Build lại web khi sửa mã Flutter:
+
+```powershell
+cd app
+flutter build web --dart-define=LOOKMATCH_API_BASE=same
+cd ..
+docker compose up -d --build
+```
+
+Chạy test: `python -m pytest -q` (kỳ vọng: 143 passed).
+
+Sau khi tắt máy rồi bật lại: bật Docker Desktop, chạy `docker compose up -d`, mở lại đường hầm nếu cần (lấy đường dẫn mới).
+
+### Cài app Android (APK)
+
+```powershell
+cd app
+flutter pub get
+flutter build apk --release
+```
+
+Cần quyền `INTERNET` trong `app/android/app/src/main/AndroidManifest.xml`. Tệp ra ở `app/build/app/outputs/flutter-apk/app-release.apk`; gửi sang điện thoại và cho phép cài từ nguồn không xác định. Mở app, ở màn đăng nhập bấm dòng "Máy chủ", dán đường dẫn `https://...` rồi bấm "Kiểm tra và lưu". Máy chủ phải đang chạy (máy tính bật, Docker, đường hầm). Nếu build lỗi trên Windows khi dự án và thư viện Flutter ở hai ổ đĩa khác nhau, thêm `kotlin.incremental=false` vào `app/android/gradle.properties`.
 
 ## Bảng trước-sau
 
 | Chỉ số | Cách đo | Trước | Sau | Ngày đo | Bằng chứng |
 |---|---|---|---|---|---|
-| 1. Recall@5 | >= 50 ảnh khách gửi thật có nhãn mã sản phẩm | (chưa đo) | Tạm thời 14/15 ảnh thật = 93,3% (chưa đủ 50, chưa kết luận H1) | 19/11/2026 | `eval/run_eval.py`, báo cáo W06 |
-| 2. Thời gian tìm đúng sản phẩm (giây/lượt) | Bấm giờ >= 30 lượt, cùng nhân viên | (xem báo cáo W05) | | | |
+| 1. Recall@5 | Ảnh khách gửi thật có nhãn mã sản phẩm | chưa đo | 14/15 = 93,3% (Recall@1: 8/15 = 53,3%). **Chưa đủ 50 ảnh nên chưa kết luận H1**; 4 khung hình cùng một video | 19/11/2026 | `eval/run_eval.py`, báo cáo mục 3.3.2, phụ lục C |
+| 2. Thời gian tìm đúng sản phẩm (giây/lượt) | Bấm giờ thủ công trọn lượt đến khi sao chép câu trả lời | 29,76 s (5 lần, danh mục 12 mẫu, tìm tay) | 6,84 s trung bình (10 lần, 30 mẫu); app trả kết quả 1,52 s; máy chủ 188-617 ms | 03/12/2026 | báo cáo mục 3.7.3 |
+| 3. Chủ shop đổi giá/số lượng | Số bước và thời gian từ lúc sửa đến lúc khách thấy | W09: sửa Google Sheet, chờ web đọc lại (tối đa 5 phút, sau đó 20 giây cộng độ trễ Google) | Sửa trên web (1 bước), khách thấy ngay; Sheet tự cập nhật theo (`<điền: thời gian đo>`) | `<ngày>` | báo cáo mục 3.11 |
 
-Cột "Sau" của chỉ số 1 là số tạm thời trên 15 ảnh thật (trong đó 4 khung hình cùng một video, nên không độc lập). Chưa đủ 50 ảnh nên chưa dùng để kết luận H1. Mục tiêu (H1: Recall@5 >= 80%; H2: <= 20 giây) nằm ở phần giả thuyết ở trên.
+Giả thuyết: H1 Recall@5 >= 80% trên >= 50 ảnh thật (chưa kết luận); H2 thời gian <= 20 giây (đạt theo số đo tự bấm của em, chưa phải bằng chứng chắc với nhân viên thật).
 
-## Tình trạng hiện tại (W07, đóng băng tính năng, release v0.9)
-
-- **Tính năng chốt (không thêm mới):** (1) tìm mẫu từ ảnh, (2) danh mục và nhật ký qua Google Sheet, (3) phản hồi Đúng/Sai và thu ca sai, (4) bộ đánh giá Recall@5/MRR. Danh sách đầy đủ: [FEATURES_FROZEN.md](FEATURES_FROZEN.md).
-- **Bảo mật (W07):** kiểm tra ảnh tải lên theo nội dung (chỉ JPEG/PNG/WebP, tối đa 8 MB và 40 triệu điểm ảnh, chống bom giải nén), giới hạn tần suất theo IP (mặc định 60 yêu cầu/phút), khoá API `X-API-Key`, làm sạch tên file trước khi ghi Sheet (chống chèn công thức), ảnh lưu lại không còn EXIF/GPS, CORS và khoá đọc từ biến môi trường, container không chạy root. Bằng chứng: `python tools/attack_demo.py`.
-- **Kiểm thử:** `python -m pytest -q` (gồm test bảo mật và quét bí mật trong mã nguồn). CI chạy test, build Docker và kiểm tra `/health` mỗi lần push.
-- **Đánh giá (W06, `eval/run_eval.py`):** 30 ca, Recall@5 = 28/30 = 93,3%, MRR = 0,781. Riêng ảnh thật: Recall@5 = 14/15, Recall@1 = 8/15. Mới có 15 ảnh khách thật, chưa đủ 50 nên chưa kết luận H1.
-- Ảnh catalog và ảnh khách không đưa lên repo công khai.
+Điều **chưa làm**: đo DINOv2 để so với CLIP; thu đủ 50 ảnh thật; xuất đơn hàng sang Excel/Google Sheet; nhật ký ai sửa danh mục; đưa máy chủ lên đám mây chạy liên tục (hiện chạy trên máy tính của em); Zalo OA để chủ shop nhận thông báo đơn mới; đưa app lên Google Play.
 
 ## Cấu trúc repo
 
 ```
 lookmatch/
-  api/          # FastAPI: main.py, security.py, feedback.py, evaluation.py, sheets.py, Dockerfile, tests/
-  app/          # Flutter: chọn ảnh, hiện top kết quả, nút Đúng/Sai
-  eval/         # build_index.py, eval_recall.py, run_eval.py, harvest_failures.py,
-                # import_real.py, diagnose.py, make_scenarios.py
+  api/          # FastAPI: main.py, auth.py, orders.py, sheets.py, tests/
+  app/          # Flutter (web và Android APK)
+  eval/         # build_index.py, run_eval.py, diagnose.py, ...
   integration/  # apps_script.gs (webhook Google Sheet)
-  tools/        # attack_demo.py (tấn công thử), bench_nfr.py (đo độ trễ, tỉ lệ lỗi)
-  docker-compose.yml, .dockerignore
-  evidence/     # bảng bấm giờ (khi có), đã che thông tin cá nhân
-  docs/         # C4, ADR, ERD
-  .github/workflows/ci.yml   # CI chạy pytest
-  AI_LOG.md     # Nhật ký AI
-  .env.example  # mẫu biến môi trường (không có giá trị thật)
+  docs/         # C4, ADR, ERD, thẻ mô hình, hướng dẫn người dùng
+  .github/workflows/ci.yml
+  docker-compose.yml, .env.example
 ```
 
-## Cách chạy
+## Nguồn và giấy phép
 
-Yêu cầu: Python 3.12 (hoặc Docker cho phần test), Flutter để chạy app.
-
-**Cách 1: Python (PowerShell)**
-
-```powershell
-pip install -r api/requirements-ml.txt   # gồm torch, transformers
-python -m pytest -q                      # kỳ vọng: 30 passed
-python eval/build_index.py               # tạo chỉ mục từ data/catalog (ảnh catalog không có trên repo)
-
-$env:LOOKMATCH_CATALOG_CSV_URL='<URL CSV tab danh_muc>'
-$env:LOOKMATCH_LOG_WEBHOOK='<URL web app Apps Script>'
-$env:LOOKMATCH_LOG_KEY='<KEY tự đặt>'
-python -m uvicorn api.main:app --port 8000
-```
-
-Ba biến môi trường là tuỳ chọn. Không đặt thì server vẫn chạy, chỉ không đồng bộ Sheet. Không đưa KEY và URL webhook lên repo (xem `.env.example`).
-
-Thử API không cần app: mở `http://localhost:8000/docs`, chọn `POST /search` và tải ảnh lên. `POST /feedback` nhận `search_id`, `verdict` (`dung`, `sai`, `khong_co`) và `true_product`.
-
-**Chạy app Flutter**
-
-```bash
-cd app
-flutter run -d chrome
-```
-
-Bấm "Chọn ảnh khách", rồi bấm Đúng hoặc Sai ở dòng "Mẫu hạng 1 có đúng không?".
-
-**Đánh giá**
-
-```bash
-python eval/import_real.py     # nhập ảnh thật theo eval/manifest_real.csv
-python eval/run_eval.py        # in tỉ lệ đạt, ghi eval/report.md và eval/hand_read.csv
-python eval/diagnose.py        # chẩn đoán ca sai (độ giống mẫu đúng và mẫu nhầm)
-```
-
-**Cách 2: Docker Compose (đầy đủ, có mô hình)**
-
-```powershell
-copy .env.example .env     # điền giá trị thật vào .env (không commit .env)
-python eval/build_index.py # tạo data/index.npy, data/ids.json trên máy (ảnh catalog không có trên repo)
-docker compose up --build
-```
-Mở `http://localhost:8000/health`. Cổng chỉ mở cho máy này (`127.0.0.1`). Bí mật vào container qua `env_file: .env`, không nằm trong image. Lần build đầu tải PyTorch nên lâu.
-
-**Docker nhẹ (chỉ API và test, không có mô hình)**
-
-```bash
-docker build -f api/Dockerfile -t lookmatch:light .
-docker run --rm -p 8000:8000 lookmatch:light
-```
-
-**Biến môi trường bảo mật:** `LOOKMATCH_API_KEY` (khoá API), `LOOKMATCH_CORS_ORIGINS` (nguồn được gọi), `LOOKMATCH_RATE_LIMIT`/`LOOKMATCH_RATE_WINDOW` (giới hạn tần suất). Mô tả trong `.env.example`. App: `flutter run -d chrome --dart-define=LOOKMATCH_API_KEY=<khoá>`.
-
-**Thử tấn công và đo NFR (server đang chạy):**
-
-```powershell
-python tools/attack_demo.py --api-key <khoá>
-python tools/bench_nfr.py --image data\catalog\<mẫu>\anh1.jpg --api-key <khoá> --n 40
-```
-
-**Kiểm thử tự động:** GitHub Actions chạy `pytest`, build Docker và kiểm tra `/health` mỗi lần push (xem tab Actions).
-
-**Video demo:**
-- W04: <https://drive.google.com/file/d/1BB1ewkq1RC8Vl2q9C4eQ_Wlny1Nb9JLN/view?usp=sharing>
-- W06 (tính năng #3): <https://drive.google.com/file/d/1ZnAAHWk_PBzHSkP-nZsL6waIZuq-v9Bm/view?usp=sharing>
-
-## Tài liệu kiến trúc
-
-- [C4 mức 1–3](docs/c4.md)
-- ADR: [ADR-1](docs/adr/ADR-001-chon-mo-hinh-bieu-dien.md), [ADR-2](docs/adr/ADR-002-suy-luan-tren-server.md), [ADR-3](docs/adr/ADR-003-faiss-flat-cosine.md)
-- [ERD sơ bộ](docs/erd.md)
-- [Đặc tả đánh giá](eval/README.md)
-
-## Quy ước
-
-- Không thêm tính năng mới từ W07 (đã đóng băng). Giới hạn đã biết: app web gửi khoá API trong trình duyệt nên khoá chỉ chống truy cập ngẫu nhiên; chưa có đăng nhập từng người; HTTPS cần reverse proxy khi triển khai thật.
-- Dữ liệu người dùng chỉ thu khi có đồng ý, ẩn danh trước khi đưa vào repo. Không đưa ảnh khách, `data/`, `eval/real/`, KEY và URL webhook lên repo.
-- Commit có hỗ trợ của AI dùng tiền tố `[AI]`. Code và test W04, W06 do AI viết cùng lượt theo đặc tả của sinh viên, không làm kiểu viết test trước (xem AI_LOG.md).
-- Tập kiểm thử tách riêng từ đầu, không dùng để chỉnh mô hình. Mỗi ca eval có nhãn nguồn gốc: `sai_that`, `anh_khach_that`, `ai_tao`, `mo_phong`.
+- Mô hình: CLIP (Radford và cộng sự, 2021), trọng số `openai/clip-vit-base-patch32`; so sánh với DINOv2 chỉ dựa trên tài liệu, chưa đo.
+- Thư viện: FastAPI, PyTorch, Transformers, Flutter, pytest... theo giấy phép của từng thư viện (xem `api/requirements*.txt`, `app/pubspec.yaml`).
+- Giấy phép mã nguồn của đồ án: `<chọn giấy phép và thêm file LICENSE>`.
+- Ảnh catalog và ảnh khách do shop Quý Hòa cung cấp chỉ dùng cho đồ án, không đưa lên repo công khai; ảnh khách gửi tự xoá sau 30 ngày.
+- Phần lớn mã và test được viết với sự hỗ trợ của Claude (Anthropic); xem `AI_LOG.md` và Phụ lục A của báo cáo.

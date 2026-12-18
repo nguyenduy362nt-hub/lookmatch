@@ -6,6 +6,7 @@ Phản hồi ghi nối vào data/feedback.jsonl (mỗi dòng một JSON). Không
 """
 import json
 import re
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -76,3 +77,24 @@ def load_feedback(data_dir):
     if not p.exists():
         return []
     return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def purge_old(data_dir, days, now=None):
+    """Xoá ảnh khách + top-K đã lưu quá `days` ngày để không giữ ảnh vô hạn.
+    Giữ lại lượt đã có phản hồi trong feedback.jsonl (ca sai là dữ liệu eval). days <= 0: không xoá. Trả số lượt đã xoá."""
+    if not days or days <= 0:
+        return 0
+    qdir = Path(data_dir) / "queries"
+    if not qdir.is_dir():
+        return 0
+    giu = {r.get("search_id") for r in load_feedback(data_dir)}
+    han = (now if now is not None else time.time()) - days * 86400
+    xoa = 0
+    for f in list(qdir.glob("*.jpg")):
+        sid = f.stem
+        if sid in giu or f.stat().st_mtime >= han:
+            continue
+        f.unlink(missing_ok=True)
+        (qdir / f"{sid}.json").unlink(missing_ok=True)
+        xoa += 1
+    return xoa
